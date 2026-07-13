@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Пока сидишь — узнай</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  :root {
+    --bg:#0a0a0f;
+    --fg:#f5f5f7;
+    --muted:rgba(245,245,247,.6);
+  }
+  html,body { height:100%; overflow:hidden; background:var(--bg); color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  #app { height:100dvh; width:100%; position:relative; }
+
+  /* ---------- ONBOARDING ---------- */
+  #onboard { position:absolute; inset:0; z-index:20; display:flex; flex-direction:column;
+    padding:32px 24px calc(24px + env(safe-area-inset-bottom)); overflow-y:auto;
+    background:radial-gradient(120% 80% at 50% 0%, #1a1030 0%, #0a0a0f 70%); }
+  #onboard h1 { font-size:30px; font-weight:800; line-height:1.15; margin-top:24px; letter-spacing:-.02em; }
+  #onboard .sub { color:var(--muted); margin-top:12px; font-size:15px; line-height:1.5; }
+  .sect-label { margin:28px 0 12px; font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); font-weight:700; }
+  .chips { display:flex; flex-direction:column; gap:12px; }
+  .chip { display:flex; align-items:center; gap:14px; padding:16px 18px; border-radius:18px;
+    background:rgba(255,255,255,.06); border:1.5px solid transparent; cursor:pointer; transition:.15s;
+    font-size:16px; font-weight:600; }
+  .chip .emo { font-size:24px; }
+  .chip.on { background:rgba(255,255,255,.12); border-color:#a78bfa; }
+  .chip .check { margin-left:auto; opacity:0; transition:.15s; color:#a78bfa; font-weight:800; }
+  .chip.on .check { opacity:1; }
+  .tone-row { display:flex; gap:12px; }
+  .tone { flex:1; text-align:center; padding:16px 10px; border-radius:18px; background:rgba(255,255,255,.06);
+    border:1.5px solid transparent; cursor:pointer; font-weight:700; font-size:15px; transition:.15s; }
+  .tone .emo { display:block; font-size:26px; margin-bottom:6px; }
+  .tone .desc { display:block; font-size:11px; color:var(--muted); font-weight:500; margin-top:4px; line-height:1.3; }
+  .tone.on { background:rgba(255,255,255,.12); border-color:#a78bfa; }
+  #startBtn { margin-top:32px; padding:18px; border-radius:18px; border:none; cursor:pointer;
+    background:linear-gradient(135deg,#a78bfa,#7c5cff); color:#fff; font-size:17px; font-weight:800;
+    transition:.15s; }
+  #startBtn:disabled { opacity:.35; }
+  #startBtn:active:not(:disabled) { transform:scale(.98); }
+
+  /* ---------- FEED ---------- */
+  #feed { height:100dvh; overflow-y:scroll; scroll-snap-type:y mandatory; -webkit-overflow-scrolling:touch; display:none; }
+  #feed.show { display:block; }
+  .card { height:100dvh; scroll-snap-align:start; scroll-snap-stop:always; position:relative;
+    display:flex; flex-direction:column; justify-content:center;
+    padding:96px 26px calc(120px + env(safe-area-inset-bottom)); overflow:hidden; }
+  .card .catchip { position:absolute; top:calc(58px + env(safe-area-inset-top)); left:26px;
+    font-size:13px; font-weight:700; padding:7px 13px; border-radius:100px; background:rgba(0,0,0,.28);
+    backdrop-filter:blur(8px); display:inline-flex; align-items:center; gap:7px; }
+  .card .tone-tag { position:absolute; top:calc(58px + env(safe-area-inset-top)); right:26px;
+    font-size:11px; font-weight:700; padding:6px 11px; border-radius:100px; background:rgba(0,0,0,.28);
+    backdrop-filter:blur(8px); text-transform:uppercase; letter-spacing:.04em; opacity:.85; }
+  .card .hook { font-size:29px; font-weight:800; line-height:1.22; letter-spacing:-.015em;
+    text-shadow:0 2px 24px rgba(0,0,0,.35); }
+  .card .why-btn { margin-top:26px; align-self:flex-start; padding:13px 20px; border-radius:100px;
+    background:rgba(255,255,255,.16); backdrop-filter:blur(8px); border:none; color:#fff;
+    font-size:15px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:8px; transition:.15s; }
+  .card .why-btn:active { transform:scale(.96); }
+  .card .why { margin-top:20px; font-size:17px; line-height:1.55; color:rgba(255,255,255,.92);
+    max-height:0; opacity:0; overflow:hidden; transition:max-height .4s ease, opacity .3s; }
+  .card.open .why { max-height:400px; opacity:1; }
+  .card.open .why-btn { opacity:0; height:0; margin:0; padding:0; pointer-events:none; }
+  .card .gloss-btn { margin-top:16px; align-self:flex-start; padding:11px 18px; border-radius:100px;
+    background:rgba(255,255,255,.1); backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,.2);
+    color:#fff; font-size:14px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:7px; transition:.15s; }
+  .card .gloss-btn:active { transform:scale(.96); }
+  .card .gloss { margin-top:14px; max-height:0; opacity:0; overflow:hidden;
+    transition:max-height .4s ease, opacity .3s; display:flex; flex-direction:column; gap:9px; }
+  .card.gloss-open .gloss { max-height:60vh; opacity:1; overflow-y:auto; }
+  .card .gloss-item { font-size:15px; line-height:1.45; color:rgba(255,255,255,.9);
+    background:rgba(0,0,0,.25); padding:11px 13px; border-radius:13px; }
+  .card .gloss-item b { color:#fff; }
+  .swipe-hint { position:absolute; bottom:calc(30px + env(safe-area-inset-bottom)); left:0; right:0;
+    text-align:center; font-size:13px; color:rgba(255,255,255,.6); animation:bob 1.6s ease-in-out infinite; }
+  @keyframes bob { 0%,100%{transform:translateY(0)} 50%{transform:translateY(7px)} }
+
+  /* ---------- QUIZ CARD ---------- */
+  .quiz { background:linear-gradient(160deg,#161228,#0a0a0f); }
+  .quiz .qlabel { font-size:13px; font-weight:800; text-transform:uppercase; letter-spacing:.1em;
+    color:#a78bfa; margin-bottom:10px; }
+  .quiz .qcat { font-size:13px; font-weight:700; color:var(--muted); margin-bottom:14px;
+    display:inline-flex; align-items:center; gap:6px; }
+  .quiz .q { font-size:24px; font-weight:800; line-height:1.3; margin-bottom:26px; }
+  .quiz .next-btn { margin-top:22px; align-self:flex-start; padding:14px 24px; border-radius:100px;
+    border:none; cursor:pointer; background:linear-gradient(135deg,#a78bfa,#7c5cff); color:#fff;
+    font-size:15px; font-weight:800; align-items:center; gap:8px; transition:.15s; }
+  .quiz .next-btn:active { transform:scale(.96); }
+  .quiz .opts { display:flex; flex-direction:column; gap:12px; }
+  .quiz .opt { padding:16px 18px; border-radius:16px; background:rgba(255,255,255,.07);
+    border:1.5px solid rgba(255,255,255,.08); font-size:16px; font-weight:600; cursor:pointer; transition:.15s; }
+  .quiz .opt:active { transform:scale(.98); }
+  .quiz .opt.correct { background:rgba(52,199,89,.22); border-color:#34c759; }
+  .quiz .opt.wrong { background:rgba(255,69,58,.2); border-color:#ff453a; }
+  .quiz .opt.dim { opacity:.4; }
+  .quiz .qexpl { margin-top:20px; font-size:15px; line-height:1.5; color:var(--muted);
+    max-height:0; opacity:0; overflow:hidden; transition:.4s; }
+  .quiz.answered .qexpl { max-height:200px; opacity:1; }
+
+  /* ---------- HUD ---------- */
+  #hud { position:absolute; top:calc(env(safe-area-inset-top)); left:0; right:0; z-index:10;
+    display:none; padding:14px 20px 10px; align-items:center; gap:10px;
+    background:linear-gradient(180deg,rgba(0,0,0,.45),transparent); pointer-events:none; }
+  #hud.show { display:flex; }
+  #hud #homeBtn { pointer-events:auto; background:rgba(0,0,0,.35); backdrop-filter:blur(8px);
+    border:none; color:#fff; width:36px; height:36px; border-radius:50%; font-size:15px; cursor:pointer;
+    display:flex; align-items:center; justify-content:center; flex:none; transition:.15s; }
+  #hud #homeBtn:active { transform:scale(.9); }
+  #hud .streak { font-size:15px; font-weight:800; display:flex; align-items:center; gap:7px; }
+  #hud .bar { flex:1; height:5px; border-radius:100px; background:rgba(255,255,255,.16); overflow:hidden; }
+  #hud .bar > i { display:block; height:100%; width:0; border-radius:100px;
+    background:linear-gradient(90deg,#a78bfa,#7c5cff); transition:width .4s; }
+  .pop { position:absolute; top:calc(52px + env(safe-area-inset-top)); left:50%; transform:translateX(-50%) translateY(-8px);
+    background:rgba(124,92,255,.95); color:#fff; padding:8px 16px; border-radius:100px; font-size:14px; font-weight:700;
+    z-index:15; opacity:0; transition:.3s; pointer-events:none; white-space:nowrap; }
+  .pop.show { opacity:1; transform:translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ONBOARDING -->
+  <div id="onboard">
+    <div style="font-size:40px">🚽💡</div>
+    <h1>Пока сидишь —<br>узнай что-то новое</h1>
+    <p class="sub">Свайпай вверх. Каждая карточка — законченная мысль за 30 секунд. Никакого тиктока, только польза (и немного вау).</p>
+
+    <div class="sect-label">Что тебе интересно?</div>
+    <div class="chips" id="topics">
+      <div class="chip" data-topic="space"><span class="emo">🌌</span> Космос и наука <span class="check">✓</span></div>
+      <div class="chip" data-topic="money"><span class="emo">💰</span> Деньги и экономика <span class="check">✓</span></div>
+      <div class="chip" data-topic="history"><span class="emo">🏛️</span> История и «почему» <span class="check">✓</span></div>
+      <div class="chip" data-topic="tech"><span class="emo">💻</span> Технологии и интернет <span class="check">✓</span></div>
+      <div class="chip" data-topic="food"><span class="emo">🍜</span> Еда и культура <span class="check">✓</span></div>
+    </div>
+
+    <div class="sect-label">В каком настроении?</div>
+    <div class="tone-row" id="tones">
+      <div class="tone on" data-tone="all"><span class="emo">🎲</span>Всё подряд<span class="desc">и то, и то</span></div>
+      <div class="tone" data-tone="edu"><span class="emo">🧠</span>Познавательное<span class="desc">поглубже</span></div>
+      <div class="tone" data-tone="meme"><span class="emo">🔥</span>Мемное<span class="desc">лёгкое вау</span></div>
+    </div>
+
+    <button id="startBtn" disabled>Поехали →</button>
+  </div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <button id="homeBtn" title="В меню">✕</button>
+    <div class="streak">🧠 <span id="learnedCount">0</span></div>
+    <div class="bar"><i id="progFill"></i></div>
+  </div>
+  <div class="pop" id="pop">+1 узнал 🧠</div>
+
+  <!-- FEED -->
+  <div id="feed"></div>
+
+</div>
+
+<script>
+// ============ CONTENT ============
+const CAT = {
+  space:   { name:"Космос и наука", emo:"🌌", grad:"linear-gradient(160deg,#1b2a4a,#0a1428)" },
+  money:   { name:"Деньги и экономика", emo:"💰", grad:"linear-gradient(160deg,#0f3d2e,#08130f)" },
+  history: { name:"История и «почему»", emo:"🏛️", grad:"linear-gradient(160deg,#3a2416,#160d08)" },
+  tech:    { name:"Технологии и интернет", emo:"💻", grad:"linear-gradient(160deg,#2a1f4a,#0f0a1f)" },
+  food:    { name:"Еда и культура", emo:"🍜", grad:"linear-gradient(160deg,#45182a,#180810)" },
+};
+// window.CAT so external content.js can reference categories if needed
+window.CAT = CAT;
+
+const FACTS = [
+  // ---- SPACE ----
+  { t:"space", tone:"edu",  hook:"Один день на Венере длиннее её года.",
+    why:"Венера крутится вокруг оси мучительно медленно: сутки там — 243 земных дня, а полный оборот вокруг Солнца — всего 225. То есть год проходит быстрее, чем успевает наступить утро." },
+  { t:"space", tone:"meme", hook:"Ты весь целиком уместился бы в кусочек сахара.",
+    why:"Атом на 99,9999% — пустота. Если убрать всё пустое пространство между частицами во всех людях на Земле, вещество сожмётся до размера кубика рафинада. Мы буквально почти ничто." },
+  { t:"space", tone:"edu",  hook:"Чайная ложка нейтронной звезды весит миллиард тонн.",
+    why:"Гравитация так сжимает вещество, что электроны вдавливаются в протоны и всё становится сплошными нейтронами. Одна ложка этой материи тяжелее целой горы на Земле." },
+  { t:"space", tone:"meme", hook:"Космос пахнет жареным стейком.",
+    why:"Астронавты рассказывают: когда заносишь скафандр после выхода в открытый космос, он пахнет горелым мясом и металлом. Это следы окисления атомов кислорода на ткани." },
+  { t:"space", tone:"edu",  hook:"Солнце может уже погаснуть, а ты узнаешь только через 8 минут.",
+    why:"Свету нужно 8 минут 20 секунд, чтобы долететь от Солнца до Земли. Всё, что ты видишь на небе — это прошлое: чем дальше объект, тем древнее его свет." },
+  { t:"space", tone:"edu",  hook:"На Юпитере и Сатурне идёт дождь из алмазов.",
+    why:"Молнии превращают метан в частицы углерода — сажу. Падая вглубь планеты под чудовищным давлением, сажа сжимается в настоящие алмазы, которые продолжают падать вниз." },
+  { t:"space", tone:"meme", hook:"Прямо сейчас ты летишь со скоростью 2 000 000 км/ч.",
+    why:"Земля несётся вокруг Солнца, Солнце — вокруг центра галактики, а сама галактика мчится сквозь Вселенную. Ты «сидишь на месте»? На самом деле — гонишь быстрее любой ракеты." },
+  { t:"space", tone:"meme", hook:"На Земле деревьев больше, чем звёзд в нашей галактике.",
+    why:"Деревьев около 3 триллионов, а звёзд в Млечном Пути — «всего» 100–400 миллиардов. Лес за окном богаче целой галактики." },
+
+  // ---- MONEY ----
+  { t:"money", tone:"edu",  hook:"Инфляция — это не «цены растут», а «деньги слабеют».",
+    why:"Товаров не стало меньше — денег стало больше. Когда денег в мире печатают быстрее, чем производят вещи, каждая купюра теряет вес. Твои 100 рублей просто похудели." },
+  { t:"money", tone:"meme", hook:"В 1637 одна луковица тюльпана стоила как дом.",
+    why:"Голландцы устроили первый в истории «хомяк-пузырь»: цены на тюльпаны взлетели до безумия, все скупали в надежде перепродать дороже. Потом пузырь лопнул за неделю. С тех пор ничего не поменялось." },
+  { t:"money", tone:"edu",  hook:"Сложный процент — вот почему богатые богатеют во сне.",
+    why:"Проценты начисляются не только на вклад, но и на уже набежавшие проценты. При 10% годовых деньги удваиваются примерно за 7 лет — вообще без твоего участия. Время работает вместо тебя." },
+  { t:"money", tone:"edu",  hook:"Банк не хранит твои деньги в сейфе.",
+    why:"Как только ты положил деньги на счёт, банк раздаёт большую их часть в кредит другим людям. У него на руках лишь малый резерв. Это называется частичное резервирование — и на этом стоит вся экономика." },
+  { t:"money", tone:"meme", hook:"80% лотерейных миллионеров разоряются за пару лет.",
+    why:"Мозг не умеет управлять деньгами, которые не заработаны навыком. Дело не в сумме на счету, а в привычках. Богатство — это не выигрыш, а поведение." },
+  { t:"money", tone:"edu",  hook:"Кофе в аэропорту дорогой не из-за аренды.",
+    why:"Главная причина — тебе некуда деться. Продавец знает, что ты готов заплатить больше, когда выбора нет. Это называется ценообразование «по готовности платить» — и оно повсюду." },
+  { t:"money", tone:"meme", hook:"«Не клади все яйца в одну корзину» — это, оказывается, стратегия на миллиард.",
+    why:"Диверсификация: раскидай деньги по разным активам, и один рухнувший не утопит всё. Скучно и без адреналина — но именно это, а не «поймать иксы», делает людей богатыми." },
+  { t:"money", tone:"edu",  hook:"Деньги — это доверие, а не бумага.",
+    why:"Купюра сама по себе не стоит ничего. Ценность ей даёт только вера, что другие её примут в обмен на товар. Разрушь доверие к валюте — и она за день превратится в фантик. Так и происходит при гиперинфляции." },
+
+  // ---- HISTORY ----
+  { t:"history", tone:"edu",  hook:"Клавиатуру QWERTY специально сделали неудобной.",
+    why:"В старых печатных машинках соседние рычаги застревали, если печатать слишком быстро. Буквы раскидали так, чтобы замедлить человека и спасти механизм. Машинок давно нет — а раскладка осталась." },
+  { t:"history", tone:"meme", hook:"Клеопатра жила ближе к появлению iPhone, чем к постройке пирамид.",
+    why:"Пирамиды построили примерно за 2500 лет до неё, а iPhone вышел всего через ~2000 лет после. Древний Египет — это не «одна эпоха», а бездна времени." },
+  { t:"history", tone:"edu",  hook:"В неделе 7 дней из-за того, что видно на небе.",
+    why:"Древние вавилоняне насчитали 7 «блуждающих» светил — Солнце, Луну и 5 видимых планет — и посвятили каждому по дню. Отсюда и семидневка, дожившая до наших смартфонов." },
+  { t:"history", tone:"meme", hook:"Оксфорд старше империи ацтеков.",
+    why:"В Оксфорде уже читали лекции в 1096 году, когда ацтеки ещё даже не основали свой город (это случилось около 1325). «Древняя» цивилизация оказалась моложе университета." },
+  { t:"history", tone:"edu",  hook:"Морковь стала оранжевой из-за политики.",
+    why:"Раньше морковь была фиолетовой и жёлтой. Голландские селекционеры вывели оранжевый сорт — по одной из версий, в честь правящей династии Оранских. Цвет как политический жест." },
+  { t:"history", tone:"meme", hook:"Наполеон вообще-то был обычного роста.",
+    why:"Миф о «коротышке» родился из британской пропаганды и путаницы во французских и английских дюймах. Реальный рост Наполеона — около 1,69 м, средний для той эпохи." },
+  { t:"history", tone:"edu",  hook:"Мы чокаемся бокалами из-за страха отравления.",
+    why:"По одной версии, ритуал придумали, чтобы напитки слегка переливались из бокала в бокал: если кто-то подсыпал яд, он побоится пить и сам. Стук бокалов — древний жест доверия." },
+  { t:"history", tone:"edu",  hook:"Аппендикс не бесполезный — это «запасной сервер» кишечника.",
+    why:"Раньше он помогал переваривать грубую растительную пищу. Сейчас в нём живёт резерв полезных бактерий: после сильного отравления или болезни он помогает заново заселить кишечник." },
+];
+
+// Quiz pool — tied to categories
+const QUIZ = [
+  { t:"space", q:"Что тяжелее — гора или чайная ложка нейтронной звезды?",
+    opts:["Гора","Чайная ложка","Примерно одинаково"], correct:1,
+    expl:"Ложка вещества нейтронной звезды весит около миллиарда тонн — тяжелее целой горы." },
+  { t:"space", q:"Сколько лететь свету от Солнца до Земли?",
+    opts:["Мгновенно","8 минут","1 сутки"], correct:1,
+    expl:"Около 8 минут 20 секунд. Мы всегда видим Солнце «в прошлом»." },
+  { t:"space", q:"Из чего идёт дождь на Юпитере и Сатурне?",
+    opts:["Из воды","Из алмазов","Из железа"], correct:1,
+    expl:"Молнии превращают метан в углерод, который под давлением сжимается в алмазы." },
+  { t:"money", q:"Что на самом деле происходит при инфляции?",
+    opts:["Товаров становится меньше","Деньги теряют вес","Банки жадничают"], correct:1,
+    expl:"Денег в мире становится больше, чем товаров, поэтому каждая купюра слабеет." },
+  { t:"money", q:"За сколько лет удваиваются деньги под 10% годовых?",
+    opts:["За 1 год","За ~7 лет","За 20 лет"], correct:1,
+    expl:"Благодаря сложному проценту — примерно за 7 лет, без твоего участия." },
+  { t:"money", q:"Почему кофе в аэропорту такой дорогой?",
+    opts:["Высокая аренда","Тебе некуда деться","Особые зёрна"], correct:1,
+    expl:"Главное — готовность платить: когда выбора нет, цену можно поднять." },
+  { t:"history", q:"Зачем раскладку QWERTY сделали «неудобной»?",
+    opts:["Чтобы замедлить печать","Так красивее","Случайно"], correct:0,
+    expl:"Чтобы рычаги старых машинок не застревали при быстрой печати." },
+  { t:"history", q:"Что старше?",
+    opts:["Империя ацтеков","Оксфордский университет","Они ровесники"], correct:1,
+    expl:"В Оксфорде читали лекции с 1096 года — задолго до основания города ацтеков." },
+  { t:"history", q:"Какого цвета была морковь изначально?",
+    opts:["Оранжевой","Фиолетовой","Красной"], correct:1,
+    expl:"Оранжевую вывели позже — по легенде, в честь династии Оранских." },
+];
+
+// ============ STATE ============
+const state = { topics:new Set(), tone:"all", learned:0, seen:new Set(), quizDone:0, seenStore:new Set() };
+
+// -- persistent "already read" store (survives restarts) --
+const SEEN_KEY = 'psu_seen_v1';
+function loadSeen(){ try { return new Set(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')); } catch(e){ return new Set(); } }
+function saveSeen(){ try { localStorage.setItem(SEEN_KEY, JSON.stringify([...state.seenStore])); } catch(e){} }
+function markSeenPersistent(hook){ if(!state.seenStore.has(hook)){ state.seenStore.add(hook); saveSeen(); } }
+function resetSeen(){ state.seenStore.clear(); saveSeen(); }
+state.seenStore = loadSeen();
+
+// -- glossary matching: which complex terms appear in a fact --
+function matchGlossary(f){
+  const G = window.GLOSSARY || [];
+  const text = (f.hook + ' ' + f.why).toLowerCase();
+  const out = [], used = new Set();
+  for(const g of G){
+    if(used.has(g.word)) continue;
+    const re = new RegExp('(^|[^а-яёa-z0-9])' + g.key.replace(/[.*+?^${}()|[\]\\-]/g,'\\$&'));
+    if(re.test(text)){ out.push(g); used.add(g.word); }
+  }
+  return out.slice(0,6);
+}
+
+// ============ ONBOARDING ============
+const topicsEl = document.getElementById('topics');
+const tonesEl  = document.getElementById('tones');
+const startBtn = document.getElementById('startBtn');
+
+topicsEl.querySelectorAll('.chip').forEach(chip=>{
+  chip.addEventListener('click',()=>{
+    const t = chip.dataset.topic;
+    if(state.topics.has(t)){ state.topics.delete(t); chip.classList.remove('on'); }
+    else { state.topics.add(t); chip.classList.add('on'); }
+    startBtn.disabled = state.topics.size===0;
+  });
+});
+tonesEl.querySelectorAll('.tone').forEach(tn=>{
+  tn.addEventListener('click',()=>{
+    tonesEl.querySelectorAll('.tone').forEach(x=>x.classList.remove('on'));
+    tn.classList.add('on');
+    state.tone = tn.dataset.tone;
+  });
+});
+
+startBtn.addEventListener('click',start);
+
+// ============ BUILD FEED ============
+function shuffle(a){ a=a.slice(); for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+
+function buildFeed(){
+  let pool = FACTS.filter(f=> state.topics.has(f.t) && (state.tone==="all" || f.tone===state.tone) && !state.seenStore.has(f.hook));
+  pool = shuffle(pool);
+
+  // per-topic shuffled quiz queues, so a checkpoint pulls one question from EACH selected theme
+  const qGroups = {};
+  const topicOrder = shuffle([...state.topics]);
+  topicOrder.forEach(t=> qGroups[t] = shuffle(QUIZ.filter(q=> q.t===t)));
+  function nextQuizSet(){
+    const set = [];
+    topicOrder.forEach(t=>{ if(qGroups[t].length) set.push(qGroups[t].shift()); });
+    return set; // one question per theme (as many as still have questions left)
+  }
+
+  // interleave a multi-theme quiz after every 5 facts
+  const items=[]; let count=0;
+  for(const f of pool){
+    items.push({kind:"fact", data:f});
+    count++;
+    if(count%5===0){
+      const set = nextQuizSet();
+      if(set.length){ items.push({kind:"quiz", data:set}); }
+    }
+  }
+  return items;
+}
+
+const feedEl = document.getElementById('feed');
+const hud = document.getElementById('hud');
+const learnedCountEl = document.getElementById('learnedCount');
+const progFill = document.getElementById('progFill');
+const pop = document.getElementById('pop');
+let totalFacts = 0;
+
+function start(){
+  state.learned = 0; state.seen = new Set();
+  const items = buildFeed();
+  totalFacts = items.filter(i=>i.kind==="fact").length;
+  if(totalFacts === 0){ showAllDone(); return; }
+  feedEl.innerHTML = "";
+  items.forEach((it,idx)=>{
+    feedEl.appendChild(it.kind==="fact" ? makeFactCard(it.data,idx) : makeQuizCard(it.data,idx));
+  });
+  // end card
+  feedEl.appendChild(makeEndCard());
+
+  document.getElementById('onboard').style.display="none";
+  feedEl.classList.add('show');
+  hud.classList.add('show');
+  updateHud();
+  observeCards();
+}
+
+function goHome(){
+  feedEl.classList.remove('show');
+  hud.classList.remove('show');
+  feedEl.scrollTo({top:0});
+  document.getElementById('onboard').style.display="flex";
+}
+document.getElementById('homeBtn').addEventListener('click',goHome);
+
+function makeFactCard(f,idx){
+  const el = document.createElement('div');
+  el.className = "card fact-card";
+  el.style.background = CAT[f.t].grad;
+  el.dataset.idx = idx;
+  el.dataset.kind = "fact";
+  el._hook = f.hook;
+
+  const gloss = matchGlossary(f);
+  const glossBtn = gloss.length
+    ? `<button class="gloss-btn">🔍 Разобрать слова</button>` : '';
+  const glossBlock = gloss.length
+    ? `<div class="gloss">${gloss.map(g=>`<div class="gloss-item"><b>${g.word}</b> — ${g.def}</div>`).join("")}</div>` : '';
+
+  el.innerHTML = `
+    <div class="catchip">${CAT[f.t].emo} ${CAT[f.t].name}</div>
+    <div class="tone-tag">${f.tone==="meme"?"🔥 вау":"🧠 разбор"}</div>
+    <div class="hook">${f.hook}</div>
+    <button class="why-btn">Почему? →</button>
+    <div class="why">${f.why}</div>
+    ${glossBtn}
+    ${glossBlock}
+    <div class="swipe-hint">↑ свайп вверх</div>
+  `;
+  el.querySelector('.why-btn').addEventListener('click',()=> el.classList.add('open'));
+  // tap anywhere on card body toggles too
+  el.querySelector('.hook').addEventListener('click',()=> el.classList.toggle('open'));
+  const gb = el.querySelector('.gloss-btn');
+  if(gb) gb.addEventListener('click',()=> el.classList.toggle('gloss-open'));
+  return el;
+}
+
+function makeQuizCard(questions,idx){
+  const el = document.createElement('div');
+  el.className = "card quiz";
+  el.dataset.kind = "quiz";
+  let cur = 0;
+
+  function render(){
+    const q = questions[cur];
+    const last = cur === questions.length-1;
+    el.classList.remove('answered');
+    el.innerHTML = `
+      <div class="qlabel">⚡ Проверка памяти · ${cur+1} из ${questions.length}</div>
+      <div class="qcat">${CAT[q.t].emo} ${CAT[q.t].name}</div>
+      <div class="q">${q.q}</div>
+      <div class="opts">${q.opts.map((o,i)=>`<div class="opt" data-i="${i}">${o}</div>`).join("")}</div>
+      <div class="qexpl">${q.expl}</div>
+      <button class="next-btn" style="display:none">${last?"Готово ✓":"Следующий вопрос →"}</button>
+      <div class="swipe-hint">${questions.length>1?"ответь на все вопросы":"ответь, чтобы листать дальше"}</div>
+    `;
+    const opts = el.querySelectorAll('.opt');
+    opts.forEach(opt=>{
+      opt.addEventListener('click',()=>{
+        if(el.classList.contains('answered')) return;
+        el.classList.add('answered');
+        const chosen = +opt.dataset.i;
+        opts.forEach((o,i)=>{
+          if(i===q.correct) o.classList.add('correct');
+          else if(i===chosen) o.classList.add('wrong');
+          else o.classList.add('dim');
+        });
+        showPop(chosen===q.correct ? "Верно! 🎯" : "Почти! 👀");
+        if(last){ el.querySelector('.swipe-hint').textContent = "↑ листай дальше"; }
+        else { el.querySelector('.next-btn').style.display = "inline-flex"; }
+      });
+    });
+    if(!last){
+      el.querySelector('.next-btn').addEventListener('click',()=>{ cur++; render(); });
+    }
+  }
+  render();
+  return el;
+}
+
+const TOTAL_ALL = FACTS.length; // общее число фактов в приложении
+
+function makeEndCard(){
+  const el = document.createElement('div');
+  el.className="card";
+  el.style.background="radial-gradient(120% 80% at 50% 40%, #241650, #0a0a0f)";
+  el.dataset.kind="end";
+  el.innerHTML = `
+    <div style="text-align:center">
+      <div style="font-size:56px">🧠✨</div>
+      <div class="hook" style="margin-top:20px">Ты узнал <span id="endCount">0</span> новых вещей за один заход.</div>
+      <div style="color:var(--muted);margin-top:14px;font-size:16px;line-height:1.5">Всего прочитано: <b><span id="totalRead">0</span> из ${TOTAL_ALL}</b>.<br>Факты не повторятся — в следующий раз будут новые.</div>
+      <button id="againBtn" style="margin-top:30px;padding:16px 28px;border-radius:100px;border:none;cursor:pointer;background:linear-gradient(135deg,#a78bfa,#7c5cff);color:#fff;font-size:16px;font-weight:800">Продолжить →</button>
+      <button id="menuBtn" style="display:block;margin:16px auto 0;padding:14px 28px;border-radius:100px;cursor:pointer;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.15);color:#fff;font-size:15px;font-weight:700">В главное меню</button>
+    </div>`;
+  el.querySelector('#againBtn').addEventListener('click',()=>{
+    feedEl.scrollTo({top:0,behavior:'auto'});
+    start(); // если непрочитанного не осталось — покажется экран сброса
+  });
+  el.querySelector('#menuBtn').addEventListener('click',goHome);
+  return el;
+}
+
+// Экран «все факты прочитаны» с кнопкой начать заново
+function makeAllDoneCard(){
+  const el = document.createElement('div');
+  el.className="card";
+  el.style.background="radial-gradient(120% 80% at 50% 40%, #10233f, #0a0a0f)";
+  el.dataset.kind="alldone";
+  el.innerHTML = `
+    <div style="text-align:center">
+      <div style="font-size:56px">🏁🎉</div>
+      <div class="hook" style="margin-top:20px">Ты прочитал все факты по выбранным темам!</div>
+      <div style="color:var(--muted);margin-top:14px;font-size:16px;line-height:1.5">Прочитано: <b>${state.seenStore.size} из ${TOTAL_ALL}</b>. Можно обнулить прогресс и пройти всё заново.</div>
+      <button id="restartAllBtn" style="margin-top:30px;padding:16px 28px;border-radius:100px;border:none;cursor:pointer;background:linear-gradient(135deg,#a78bfa,#7c5cff);color:#fff;font-size:16px;font-weight:800">🔄 Начать все факты заново</button>
+      <button id="menuBtn2" style="display:block;margin:16px auto 0;padding:14px 28px;border-radius:100px;cursor:pointer;background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.15);color:#fff;font-size:15px;font-weight:700">В главное меню</button>
+    </div>`;
+  el.querySelector('#restartAllBtn').addEventListener('click',()=>{
+    resetSeen();
+    feedEl.scrollTo({top:0,behavior:'auto'});
+    start();
+  });
+  el.querySelector('#menuBtn2').addEventListener('click',goHome);
+  return el;
+}
+
+function showAllDone(){
+  feedEl.innerHTML = "";
+  feedEl.appendChild(makeAllDoneCard());
+  document.getElementById('onboard').style.display="none";
+  feedEl.classList.add('show');
+  hud.classList.remove('show'); // на финальном экране прогресс-бар не нужен
+}
+
+// ============ HUD / PROGRESS ============
+function updateHud(){
+  learnedCountEl.textContent = state.learned;
+  progFill.style.width = totalFacts? Math.min(100,(state.learned/totalFacts)*100)+"%" : "0%";
+  const ec = document.getElementById('endCount'); if(ec) ec.textContent = state.learned;
+  const tr = document.getElementById('totalRead'); if(tr) tr.textContent = state.seenStore.size;
+}
+let popTimer;
+function showPop(text){
+  pop.textContent = text; pop.classList.add('show');
+  clearTimeout(popTimer); popTimer=setTimeout(()=>pop.classList.remove('show'),1300);
+}
+
+// count a fact as "learned" when it's been on screen
+function observeCards(){
+  const io = new IntersectionObserver((entries)=>{
+    entries.forEach(e=>{
+      if(e.isIntersecting && e.intersectionRatio>0.6){
+        const el = e.target;
+        if(el.dataset.kind==="fact" && !state.seen.has(el.dataset.idx)){
+          state.seen.add(el.dataset.idx);
+          if(el._hook) markSeenPersistent(el._hook);
+          state.learned++;
+          updateHud();
+          showPop("+1 узнал 🧠");
+        }
+      }
+    });
+  },{threshold:[0,0.6,1]});
+  feedEl.querySelectorAll('.card').forEach(c=>io.observe(c));
+}
+
+// expose arrays so external content packs can extend them
+window.FACTS = FACTS;
+window.QUIZ = QUIZ;
+</script>
+<script src="content.js"></script>
+</body>
+</html>
