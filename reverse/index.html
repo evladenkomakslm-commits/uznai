@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Reverse Challenge</title>
+<style>
+  :root { --bg:#0f0b1e; --card:#1c1634; --accent:#ff4d8d; --accent2:#7c5cff; --text:#f4f1ff; --muted:#9a93b8; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  #app { min-height:100%; display:flex; align-items:center; justify-content:center; padding:24px; }
+  .screen { display:none; width:100%; max-width:420px; text-align:center; flex-direction:column; gap:18px; }
+  .screen.active { display:flex; }
+  h1 { font-size:34px; margin:0; letter-spacing:-.5px; }
+  h2 { font-size:26px; margin:0; }
+  p { margin:0; color:var(--muted); font-size:17px; line-height:1.4; }
+  .emoji { font-size:72px; }
+  button { font:inherit; font-weight:700; font-size:19px; border:0; border-radius:18px; padding:18px 22px;
+    color:#fff; background:linear-gradient(135deg,var(--accent),var(--accent2)); cursor:pointer; width:100%; }
+  button:active { transform:scale(.97); }
+  button.ghost { background:var(--card); color:var(--text); }
+  button:disabled { opacity:.4; }
+  .rec { width:120px; height:120px; border-radius:50%; margin:0 auto; font-size:44px; padding:0;
+    background:var(--accent); box-shadow:0 0 0 0 rgba(255,77,141,.6); }
+  .rec.on { animation:pulse 1s infinite; background:#e0224f; }
+  @keyframes pulse { 70% { box-shadow:0 0 0 28px rgba(255,77,141,0);} 100% { box-shadow:0 0 0 0 rgba(255,77,141,0);} }
+  .bar { height:8px; border-radius:4px; background:var(--card); overflow:hidden; }
+  .bar i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--accent2)); }
+  .row { display:flex; gap:12px; }
+  .result { background:var(--card); border-radius:18px; padding:14px; display:flex; flex-direction:column; gap:10px; text-align:left; }
+  .result b { font-size:15px; } .result span { color:var(--muted); font-size:14px; }
+  #err { color:#ff8a8a; font-size:15px; min-height:20px; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <section class="screen active" id="s-start">
+    <div class="emoji">🔁</div>
+    <h1>Reverse Challenge</h1>
+    <p>Один говорит фразу. Второй слышит её задом наперёд и должен повторить звук. Потом сравниваем!</p>
+    <button id="btn-play">Играть</button>
+    <div id="err"></div>
+  </section>
+
+  <section class="screen" id="s-rec1">
+    <h2>Игрок 1</h2>
+    <p>Нажми и скажи любую фразу (до 5 секунд). Не показывай её второму!</p>
+    <button class="rec" id="rec1">🎤</button>
+    <div class="bar"><i id="bar1"></i></div>
+    <div class="row">
+      <button class="ghost" id="redo1" disabled>Заново</button>
+      <button id="done1" disabled>Готово</button>
+    </div>
+  </section>
+
+  <section class="screen" id="s-pass">
+    <div class="emoji">📱</div>
+    <h2>Передай телефон</h2>
+    <p>Игрок 2, твоя очередь. Игрок 1, не подслушивай!</p>
+    <button id="pass-ok">Я игрок 2</button>
+  </section>
+
+  <section class="screen" id="s-listen">
+    <h2>Слушай реверс</h2>
+    <p>Прослушай столько раз, сколько нужно, и запомни звуки.</p>
+    <button id="listen">▶ Слушать</button>
+    <button class="ghost" id="listen-ok">Я готов повторять</button>
+  </section>
+
+  <section class="screen" id="s-rec2">
+    <h2>Повтори звук</h2>
+    <p>Скажи ровно то, что услышал, со всеми «задом наперёд» звуками.</p>
+    <button class="rec" id="rec2">🎤</button>
+    <div class="bar"><i id="bar2"></i></div>
+    <div class="row">
+      <button class="ghost" id="redo2" disabled>Заново</button>
+      <button id="done2" disabled>Готово</button>
+    </div>
+  </section>
+
+  <section class="screen" id="s-result">
+    <h2>Результат</h2>
+    <div class="result"><b>1. Оригинал</b><span>Что сказал игрок 1</span><button id="p-orig">▶</button></div>
+    <div class="result"><b>2. Реверс</b><span>Что слышал игрок 2</span><button id="p-rev">▶</button></div>
+    <div class="result"><b>3. Повтор игрока 2 (развёрнут)</b><span>Должно звучать как оригинал</span><button id="p-guess">▶</button></div>
+    <button class="ghost" id="again">Ещё раз</button>
+  </section>
+
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const MAX_MS = 5000;
+let ctx, stream;
+let origBuf, guessBuf;           // AudioBuffer
+let currentSource;
+
+function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active')); $(id).classList.add('active'); }
+
+function audioCtx(){
+  if(!ctx) ctx = new (window.AudioContext||window.webkitAudioContext)();
+  if(ctx.state==='suspended') ctx.resume();
+  return ctx;
+}
+
+function reversed(buf){
+  const out = audioCtx().createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
+  for(let c=0;c<buf.numberOfChannels;c++){
+    const d = new Float32Array(buf.getChannelData(c)); d.reverse(); out.copyToChannel(d,c);
+  }
+  return out;
+}
+
+function play(buf){
+  stop();
+  const src = audioCtx().createBufferSource();
+  src.buffer = buf; src.connect(ctx.destination); src.start();
+  currentSource = src;
+}
+function stop(){ try{ currentSource && currentSource.stop(); }catch(e){} currentSource=null; }
+
+function pickMime(){
+  const list = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
+  return list.find(m=>window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
+}
+
+// Универсальная запись: возвращает через onDone AudioBuffer
+function makeRecorder({btn, bar, redo, done, onReady}){
+  let mr, chunks, timer, t0, raf, buf = null;
+
+  function tick(){
+    const p = Math.min(1,(performance.now()-t0)/MAX_MS);
+    bar.style.width = (p*100)+'%';
+    if(p<1 && mr && mr.state==='recording') raf = requestAnimationFrame(tick);
+  }
+  async function start(){
+    audioCtx();
+    chunks = [];
+    const mime = pickMime();
+    mr = new MediaRecorder(stream, mime?{mimeType:mime}:undefined);
+    mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+    mr.onstop = async () => {
+      btn.classList.remove('on'); btn.textContent='🎤';
+      cancelAnimationFrame(raf); clearTimeout(timer);
+      const blob = new Blob(chunks,{type:mr.mimeType});
+      try{
+        buf = await audioCtx().decodeAudioData(await blob.arrayBuffer());
+        redo.disabled=false; done.disabled=false; bar.style.width='100%';
+      }catch(e){ $('err').textContent='Не удалось обработать запись'; }
+    };
+    mr.start(); t0 = performance.now();
+    btn.classList.add('on'); btn.textContent='⏹';
+    redo.disabled=true; done.disabled=true; bar.style.width='0';
+    raf = requestAnimationFrame(tick);
+    timer = setTimeout(()=>mr.state==='recording'&&mr.stop(), MAX_MS);
+  }
+  btn.onclick = () => { (mr && mr.state==='recording') ? mr.stop() : start(); };
+  redo.onclick = () => { buf=null; bar.style.width='0'; redo.disabled=true; done.disabled=true; };
+  done.onclick = () => onReady(buf);
+  return { reset(){ buf=null; bar.style.width='0'; redo.disabled=true; done.disabled=true; btn.classList.remove('on'); btn.textContent='🎤'; } };
+}
+
+const rec1 = makeRecorder({btn:$('rec1'),bar:$('bar1'),redo:$('redo1'),done:$('done1'),
+  onReady: b => { origBuf=b; show('s-pass'); }});
+const rec2 = makeRecorder({btn:$('rec2'),bar:$('bar2'),redo:$('redo2'),done:$('done2'),
+  onReady: b => { guessBuf=reversed(b); show('s-result'); }});
+
+$('btn-play').onclick = async () => {
+  audioCtx();
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({audio:true});
+  }catch(e){
+    $('err').textContent='Нужен доступ к микрофону (и https или localhost).'; return;
+  }
+  show('s-rec1');
+};
+$('pass-ok').onclick = () => show('s-listen');
+$('listen').onclick = () => play(reversed(origBuf));
+$('listen-ok').onclick = () => { stop(); show('s-rec2'); };
+$('p-orig').onclick = () => play(origBuf);
+$('p-rev').onclick = () => play(reversed(origBuf));
+$('p-guess').onclick = () => play(guessBuf);
+$('again').onclick = () => { stop(); rec1.reset(); rec2.reset(); show('s-rec1'); };
+</script>
+</body>
+</html>
