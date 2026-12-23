@@ -30,7 +30,14 @@
   .row { display:flex; gap:12px; }
   .result { background:var(--card); border-radius:18px; padding:14px; display:flex; flex-direction:column; gap:10px; text-align:left; }
   .result b { font-size:15px; } .result span { color:var(--muted); font-size:14px; }
-  #err { color:#ff8a8a; font-size:15px; min-height:20px; }
+  input[type=text] { font:inherit; font-size:20px; width:100%; padding:16px; border-radius:16px; border:2px solid var(--card);
+    background:var(--card); color:var(--text); text-align:center; }
+  .modes { display:flex; flex-direction:column; gap:10px; }
+  .modes button { background:var(--card); border:2px solid transparent; text-align:left; font-size:17px; padding:14px 16px; }
+  .modes button small { display:block; font-weight:400; font-size:14px; color:var(--muted); }
+  .modes button.sel { border-color:var(--accent); }
+  [hidden] { display:none !important; }
+  #err, .err { color:#ff8a8a; font-size:15px; min-height:20px; }
 </style>
 </head>
 <body>
@@ -40,6 +47,11 @@
     <div class="emoji">🔁</div>
     <h1>Reverse Challenge</h1>
     <p>Один говорит фразу. Второй слышит её задом наперёд и должен повторить звук. Потом сравниваем!</p>
+    <div class="modes">
+      <button data-mode="robot" class="sel">🤖 Голос робота<small>Буквы задом наперёд: «коч» → «чок»</small></button>
+      <button data-mode="chunks">✂️ Свой голос кусочками<small>Кусочки в обратном порядке, каждый звучит вперёд</small></button>
+      <button data-mode="sound">⏪ Звук наоборот<small>Вся запись проигрывается задом наперёд</small></button>
+    </div>
     <button id="btn-play">Играть</button>
     <div id="err"></div>
   </section>
@@ -55,6 +67,15 @@
     </div>
   </section>
 
+  <section class="screen" id="s-text">
+    <h2>Игрок 1</h2>
+    <p>Скажи или напиши фразу. Не показывай её второму!</p>
+    <button class="ghost" id="dictate">🎤 Сказать голосом</button>
+    <input type="text" id="phrase" placeholder="Напиши фразу" autocomplete="off">
+    <div class="err" id="err-text"></div>
+    <button id="text-ok" disabled>Готово</button>
+  </section>
+
   <section class="screen" id="s-pass">
     <div class="emoji">📱</div>
     <h2>Передай телефон</h2>
@@ -65,6 +86,7 @@
   <section class="screen" id="s-listen">
     <h2>Слушай реверс</h2>
     <p>Прослушай столько раз, сколько нужно, и запомни звуки.</p>
+    <h2 id="rev-text" hidden></h2>
     <button id="listen">▶ Слушать</button>
     <button class="ghost" id="listen-ok">Я готов повторять</button>
   </section>
@@ -82,8 +104,10 @@
 
   <section class="screen" id="s-result">
     <h2>Результат</h2>
-    <div class="result"><b>1. Оригинал</b><span>Что сказал игрок 1</span><button id="p-orig">▶</button></div>
+    <p id="res-text" hidden></p>
+    <div class="result" id="r-orig"><b>1. Оригинал</b><span>Что сказал игрок 1</span><button id="p-orig">▶</button></div>
     <div class="result"><b>2. Реверс</b><span>Что слышал игрок 2</span><button id="p-rev">▶</button></div>
+    <div class="result" id="r-raw"><b>Повтор игрока 2</b><span>Как он это сказал</span><button id="p-raw">▶</button></div>
     <div class="result"><b>3. Повтор игрока 2 (развёрнут)</b><span>Должно звучать как оригинал</span><button id="p-guess">▶</button></div>
     <button class="ghost" id="again">Ещё раз</button>
   </section>
@@ -94,7 +118,9 @@
 const $ = id => document.getElementById(id);
 const MAX_MS = 5000;
 let ctx, stream;
-let origBuf, guessBuf;           // AudioBuffer
+let origBuf, guessBuf, rawBuf;   // AudioBuffer
+let mode = 'robot', phrase = '';
+const CHUNK_S = 0.14;            // длина кусочка в режиме chunks
 let currentSource;
 
 function show(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active')); $(id).classList.add('active'); }
@@ -113,13 +139,51 @@ function reversed(buf){
   return out;
 }
 
+// Кусочки в обратном порядке, каждый звучит вперёд; тишина по краям обрезана
+function chunked(buf){
+  const sr = buf.sampleRate, d0 = buf.getChannelData(0);
+  let peak = 0; for(const v of d0) peak = Math.max(peak, Math.abs(v));
+  const th = peak*0.06, pad = Math.round(sr*0.05);
+  let a = 0, b = buf.length-1;
+  while(a<b && Math.abs(d0[a])<=th) a++;
+  while(b>a && Math.abs(d0[b])<=th) b--;
+  a = Math.max(0,a-pad); b = Math.min(buf.length, b+1+pad);
+  const len = b-a, n = Math.max(1, Math.round(len/(sr*CHUNK_S))), size = len/n, fade = Math.round(sr*0.008);
+  const out = audioCtx().createBuffer(buf.numberOfChannels, len, sr);
+  for(let c=0;c<buf.numberOfChannels;c++){
+    const src = buf.getChannelData(c), dst = new Float32Array(len);
+    let pos = 0;
+    for(let i=n-1;i>=0;i--){
+      const part = src.slice(a+Math.round(i*size), a+Math.round((i+1)*size));
+      for(let k=0;k<fade && k<part.length;k++){ part[k]*=k/fade; part[part.length-1-k]*=k/fade; }
+      dst.set(part,pos); pos+=part.length;
+    }
+    out.copyToChannel(dst,c);
+  }
+  return out;
+}
+const transform = buf => mode==='sound' ? reversed(buf) : chunked(buf);
+
+// «привет мир» → «рим тевирп»
+function reverseText(t){
+  return [...t.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,'').replace(/\s+/g,' ').trim()]
+    .reverse().join('').replace(/(^| )[ьъ]+/g,'$1');
+}
+function speak(text){
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = /[а-яё]/i.test(text) ? 'ru-RU' : 'en-US';
+  u.rate = 0.85;
+  speechSynthesis.speak(u);
+}
+
 function play(buf){
   stop();
   const src = audioCtx().createBufferSource();
   src.buffer = buf; src.connect(ctx.destination); src.start();
   currentSource = src;
 }
-function stop(){ try{ currentSource && currentSource.stop(); }catch(e){} currentSource=null; }
+function stop(){ window.speechSynthesis && speechSynthesis.cancel(); try{ currentSource && currentSource.stop(); }catch(e){} currentSource=null; }
 
 function pickMime(){
   const list = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg;codecs=opus'];
@@ -138,12 +202,16 @@ function makeRecorder({btn, bar, redo, done, onReady}){
   async function start(){
     audioCtx();
     chunks = [];
+    try{
+      stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    }catch(e){ alert('Нужен доступ к микрофону'); return; }
     const mime = pickMime();
     mr = new MediaRecorder(stream, mime?{mimeType:mime}:undefined);
     mr.ondataavailable = e => e.data.size && chunks.push(e.data);
     mr.onstop = async () => {
       btn.classList.remove('on'); btn.textContent='🎤';
       cancelAnimationFrame(raf); clearTimeout(timer);
+      stream.getTracks().forEach(t=>t.stop());
       const blob = new Blob(chunks,{type:mr.mimeType});
       try{
         buf = await audioCtx().decodeAudioData(await blob.arrayBuffer());
@@ -156,7 +224,12 @@ function makeRecorder({btn, bar, redo, done, onReady}){
     raf = requestAnimationFrame(tick);
     timer = setTimeout(()=>mr.state==='recording'&&mr.stop(), MAX_MS);
   }
-  btn.onclick = () => { (mr && mr.state==='recording') ? mr.stop() : start(); };
+  let starting = false;
+  btn.onclick = async () => {
+    if(mr && mr.state==='recording') return mr.stop();
+    if(starting) return;
+    starting = true; try{ await start(); } finally { starting = false; }
+  };
   redo.onclick = () => { buf=null; bar.style.width='0'; redo.disabled=true; done.disabled=true; };
   done.onclick = () => onReady(buf);
   return { reset(){ buf=null; bar.style.width='0'; redo.disabled=true; done.disabled=true; btn.classList.remove('on'); btn.textContent='🎤'; } };
@@ -165,24 +238,59 @@ function makeRecorder({btn, bar, redo, done, onReady}){
 const rec1 = makeRecorder({btn:$('rec1'),bar:$('bar1'),redo:$('redo1'),done:$('done1'),
   onReady: b => { origBuf=b; show('s-pass'); }});
 const rec2 = makeRecorder({btn:$('rec2'),bar:$('bar2'),redo:$('redo2'),done:$('done2'),
-  onReady: b => { guessBuf=reversed(b); show('s-result'); }});
+  onReady: b => { rawBuf=b; guessBuf=transform(b); showResult(); }});
 
-$('btn-play').onclick = async () => {
-  audioCtx();
-  try{
-    stream = await navigator.mediaDevices.getUserMedia({audio:true});
-  }catch(e){
-    $('err').textContent='Нужен доступ к микрофону (и https или localhost).'; return;
-  }
-  show('s-rec1');
+function showResult(){
+  const robot = mode==='robot';
+  $('res-text').hidden = !robot;
+  $('res-text').textContent = robot ? `«${phrase}» → «${reverseText(phrase)}»` : '';
+  $('r-raw').hidden = mode==='sound';
+  show('s-result');
+}
+const playOrig = () => mode==='robot' ? speak(phrase) : play(origBuf);
+const playRev = () => { stop(); mode==='robot' ? speak(reverseText(phrase)) : play(transform(origBuf)); };
+
+function startRound(){
+  stop(); rec1.reset(); rec2.reset(); phrase=''; $('phrase').value=''; $('text-ok').disabled=true; $('err-text').textContent='';
+  show(mode==='robot' ? 's-text' : 's-rec1');
+}
+
+document.querySelectorAll('.modes button').forEach(btn => btn.onclick = () => {
+  mode = btn.dataset.mode;
+  document.querySelectorAll('.modes button').forEach(x => x.classList.toggle('sel', x===btn));
+});
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+$('dictate').hidden = !SR;
+let recog = null;
+$('dictate').onclick = () => {
+  if(recog) return recog.stop();
+  recog = new SR(); recog.lang='ru-RU'; recog.interimResults=false;
+  recog.onresult = e => { $('phrase').value = e.results[0][0].transcript; $('phrase').oninput(); };
+  recog.onerror = () => $('err-text').textContent='Не получилось распознать, напиши фразу текстом';
+  recog.onend = () => { recog=null; $('dictate').textContent='🎤 Сказать голосом'; };
+  $('err-text').textContent=''; $('dictate').textContent='⏹ Слушаю…'; recog.start();
 };
-$('pass-ok').onclick = () => show('s-listen');
-$('listen').onclick = () => play(reversed(origBuf));
+$('phrase').oninput = () => $('text-ok').disabled = !reverseText($('phrase').value);
+$('text-ok').onclick = () => { recog && recog.abort(); phrase=$('phrase').value.trim(); show('s-pass'); };
+
+$('btn-play').onclick = () => {
+  audioCtx();
+  if(!navigator.mediaDevices || !window.MediaRecorder){ $('err').textContent='Нужен https и браузер с поддержкой записи.'; return; }
+  startRound();
+};
+$('pass-ok').onclick = () => {
+  $('rev-text').hidden = mode!=='robot';
+  $('rev-text').textContent = mode==='robot' ? reverseText(phrase) : '';
+  show('s-listen');
+};
+$('listen').onclick = playRev;
 $('listen-ok').onclick = () => { stop(); show('s-rec2'); };
-$('p-orig').onclick = () => play(origBuf);
-$('p-rev').onclick = () => play(reversed(origBuf));
+$('p-orig').onclick = () => { stop(); playOrig(); };
+$('p-rev').onclick = playRev;
+$('p-raw').onclick = () => play(rawBuf);
 $('p-guess').onclick = () => play(guessBuf);
-$('again').onclick = () => { stop(); rec1.reset(); rec2.reset(); show('s-rec1'); };
+$('again').onclick = startRound;
 </script>
 </body>
 </html>
